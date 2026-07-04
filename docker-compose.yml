@@ -1,0 +1,51 @@
+services:
+  app:
+    build: .
+    container_name: task-manager-api
+    ports:
+      - "8000:8000"
+    environment:
+      - DATABASE_URL=postgresql://taskmanager:taskmanager@db:5432/task_manager
+      - REDIS_URL=redis://redis:6379/0
+      - SECRET_KEY=taskbot-super-secret-key-change-in-production
+      - OLLAMA_BASE_URL=http://154.57.212.236:11434
+      - OLLAMA_MODEL=llama3.1:latest
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    volumes:
+      - ./logs:/app/logs
+    restart: unless-stopped
+
+  db:
+    image: postgres:16-alpine
+    container_name: task-manager-db
+    environment:
+      - POSTGRES_USER=taskmanager
+      - POSTGRES_PASSWORD=taskmanager
+      - POSTGRES_DB=task_manager
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U taskmanager -d task_manager"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    container_name: task-manager-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    restart: unless-stopped
+
+volumes:
+  postgres_data:
+  redis_data:

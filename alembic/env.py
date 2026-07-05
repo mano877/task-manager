@@ -14,7 +14,10 @@ config.set_main_option("sqlalchemy.url", settings.database_url)
 
 # Set up Python logging from the ini file
 if config.config_file_name is not None:
-    fileConfig(config.config_file_name)
+    try:
+        fileConfig(config.config_file_name)
+    except (KeyError, Exception):
+        pass  # Skip logging config if it fails
 
 # no declarative needed 
 target_metadata = None

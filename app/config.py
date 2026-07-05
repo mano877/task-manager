@@ -11,7 +11,7 @@ class Settings(BaseSettings):
     )
 
     # Database
-    database_url: str = "postgresql://taskmanager:yourpassword@localhost:5432/task_manager"
+    database_url: str = "postgresql://postgres:yourpassword@localhost:5432/task_manager"
 
     # Redis
     redis_url: str = "redis://localhost:6379/0"

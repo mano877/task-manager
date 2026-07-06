@@ -15,9 +15,22 @@ down_revision: Union[str, None] = '001'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
+
+def _column_exists(table, column):
+    conn = op.get_bind()
+    result = conn.execute(sa.text(
+        "SELECT column_name FROM information_schema.columns "
+        f"WHERE table_name = '{table}' AND column_name = '{column}'"
+    ))
+    return result.fetchone() is not None
+
+
 def upgrade() -> None:
-    op.add_column('tasks', sa.Column('completed', sa.Boolean(), nullable=True, server_default='false'))
-    op.add_column('tasks', sa.Column('deadline', sa.DateTime(), nullable=True))
+    if not _column_exists('tasks', 'completed'):
+        op.add_column('tasks', sa.Column('completed', sa.Boolean(), nullable=True, server_default='false'))
+    if not _column_exists('tasks', 'deadline'):
+        op.add_column('tasks', sa.Column('deadline', sa.DateTime(), nullable=True))
+
 
 
 def downgrade() -> None:

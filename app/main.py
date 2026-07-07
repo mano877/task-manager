@@ -8,7 +8,6 @@ from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 
 from app.config import settings
-from app.database.connection import init_db
 from app.routers import auth, chat, projects, stats, tasks
 from app.routers.tasks import project_task_router
 from app.services.reminder import check_upcoming_deadlines
@@ -33,13 +32,7 @@ async def lifespan(app: FastAPI):
     """Application lifespan: startup and shutdown events."""
     logger.info(f"{settings.app_name} v{settings.app_version} starting up...")
 
-    # Initialize database tables
-    try:
-        init_db()
-        logger.info("Database tables initialized")
-    except Exception as e:
-        logger.error(f"Database initialization failed: {e}")
-
+    
     # Start background reminder task
     reminder_task = asyncio.create_task(reminder_loop())
     logger.info(f"Background reminder task started (every {REMINDER_INTERVAL_SECONDS}s)")

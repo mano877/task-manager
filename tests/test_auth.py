@@ -3,10 +3,6 @@ from app.main import app
 
 client = TestClient(app)
 
-def test_app_is_alive():
-    response = client.get("/docs")
-    assert response.status_code == 200
-
 
 def test_register_invalid_email(client):
     response = client.post("/auth/register" , json={

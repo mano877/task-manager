@@ -1,3 +1,4 @@
+from datetime import datetime, timezone
 from typing import Any
 
 from langchain_core.messages import HumanMessage, SystemMessage
@@ -5,15 +6,16 @@ from langchain_ollama import ChatOllama
 
 from app.config import settings
 from app.database.connection import execute_query, execute_insert
+from app.services.workspace_summary import get_workspace_summary
 from app.utils.logger import logger
 
 SYSTEM_PROMPT = """You are Mr. TaskBot, a professional and friendly task management assistant.
 Your job is to help users manage their projects and tasks efficiently.
 
 You have access to a Task Manager API where users can:
-- Create and manage projects
-- Create and manage tasks with deadlines
-- Track task completion status
+- Create and manage projects, each with its own project-scoped tasks
+- Track standalone personal tasks in "My Tasks" — separate from any project
+- Set priorities, due dates, and completion status on tasks
 
 CRITICAL FORMATTING RULES:
 - Write in clean, natural plain text
@@ -30,6 +32,18 @@ CRITICAL FORMATTING RULES:
 
 Be concise, helpful, and proactive. Offer suggestions when appropriate.
 Keep responses friendly but professional.
+
+The context below includes a WORKSPACE SUMMARY covering the user's My Tasks
+(due today, overdue, high priority, recently completed, upcoming in the next
+7 days) and Projects (active, with overdue tasks, with upcoming deadlines,
+recently updated). Use it to answer questions like "what should I work on
+today?", "what's overdue?", or "what projects need attention?" with specifics
+from their real data — reference actual task and project titles when relevant.
+
+If there are overdue or due-today items, proactively mention them near the
+start of your reply — even if the user didn't ask about deadlines. Be brief
+and encouraging, not alarming. Only bring this up once per reply; don't
+repeat it if the user is asking about something unrelated to tasks.
 """
 
 
@@ -55,6 +69,80 @@ def save_chat_message(user_id: int, role: str, message: str) -> None:
     )
 
 
+def _format_my_task_item(task: dict) -> str:
+    if task.get("completed_at"):
+        when = f"completed {task['completed_at']}"
+    elif task.get("due_date"):
+        when = f"due {task['due_date']}"
+    else:
+        when = "no due date"
+    return f"- {task['title']} (priority: {task['priority']}, {when})"
+
+
+def _format_project_item(project: dict) -> str:
+    bits = []
+    if project.get("pending_tasks") is not None:
+        bits.append(f"{project['pending_tasks']} pending task(s)")
+    if project.get("overdue_tasks") is not None:
+        bits.append(f"{project['overdue_tasks']} overdue task(s)")
+    if project.get("next_deadline") is not None:
+        bits.append(f"next deadline {project['next_deadline']}")
+    suffix = f" ({', '.join(bits)})" if bits else ""
+    return f"- {project['title']}{suffix}"
+
+
+_MY_TASK_BUCKET_LABELS = [
+    ("overdue", "Overdue"),
+    ("due_today", "Due today"),
+    ("high_priority", "High priority"),
+    ("upcoming", "Upcoming (next 7 days)"),
+    ("recently_completed", "Recently completed"),
+]
+
+_PROJECT_BUCKET_LABELS = [
+    ("with_overdue_tasks", "Projects with overdue tasks"),
+    ("with_upcoming_deadlines", "Projects with upcoming task deadlines"),
+    ("active", "Active projects"),
+    ("recently_updated", "Recently updated projects"),
+]
+
+
+def _build_workspace_context(user_id: int) -> str:
+    """Render the user's current workspace summary as plain text for the
+    LLM's system context. Reuses get_workspace_summary — the same data
+    powering the Chat page's welcome message — so the assistant's answers
+    stay consistent with what the UI shows.
+    """
+    summary = get_workspace_summary(user_id)
+    my_tasks = summary["my_tasks"]
+    projects = summary["projects"]
+
+    lines = [
+        "WORKSPACE SUMMARY:",
+        f"My Tasks — overdue: {my_tasks['overdue']['count']}, due today: {my_tasks['due_today']['count']}, "
+        f"high priority: {my_tasks['high_priority']['count']}, upcoming (7 days): {my_tasks['upcoming']['count']}, "
+        f"recently completed: {my_tasks['recently_completed']['count']}.",
+    ]
+    for key, label in _MY_TASK_BUCKET_LABELS:
+        items = my_tasks[key]["items"]
+        if items:
+            lines.append(f"{label} My Tasks:")
+            lines.extend(_format_my_task_item(t) for t in items)
+
+    lines.append(
+        f"Projects — active: {projects['active']['count']}, "
+        f"with overdue tasks: {projects['with_overdue_tasks']['count']}, "
+        f"with upcoming deadlines: {projects['with_upcoming_deadlines']['count']}."
+    )
+    for key, label in _PROJECT_BUCKET_LABELS:
+        items = projects[key]["items"]
+        if items:
+            lines.append(f"{label}:")
+            lines.extend(_format_project_item(p) for p in items)
+
+    return "\n".join(lines)
+
+
 def get_chat_response(message: str, user_id: int) -> str:
     """Generate a response from Mr. TaskBot using LangChain + Ollama."""
     try:
@@ -64,34 +152,11 @@ def get_chat_response(message: str, user_id: int) -> str:
             temperature=0.7,
         )
 
-        # Get user task and project details
-        task_result = execute_query(
-            "SELECT COUNT(*) AS count FROM tasks WHERE user_id = %s", (user_id,)
-        )
-        task_count = task_result[0]["count"] if task_result else 0
-        project_result = execute_query(
-            "SELECT COUNT(*) AS count FROM projects WHERE user_id = %s", (user_id,)
-        )
-        project_count = project_result[0]["count"] if project_result else 0
-
-        # Get actual task details for accurate responses
-        tasks = execute_query(
-            """SELECT title, completed, deadline FROM tasks 
-               WHERE user_id = %s ORDER BY created_at DESC LIMIT 20""",
-            (user_id,),
-        )
-
-        # Build context with real data
+        now = datetime.now(timezone.utc)
         context_parts = [
-            f"User stats: {project_count} projects, {task_count} tasks."
+            f"Current date/time: {now.isoformat()}",
+            _build_workspace_context(user_id),
         ]
-
-        if tasks:
-            context_parts.append("User's actual tasks:")
-            for t in tasks:
-                status = "completed" if t["completed"] else "pending"
-                deadline = t["deadline"] if t["deadline"] else "no deadline"
-                context_parts.append(f"- {t['title']} ({status}, due: {deadline})")
 
         # Add recent chat history
         history = get_chat_history(user_id, limit=5)

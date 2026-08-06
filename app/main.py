@@ -8,7 +8,7 @@ from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 
 from app.config import settings
-from app.routers import auth, chat, projects, stats, tasks
+from app.routers import auth, chat, my_tasks, projects, stats, tasks
 from app.routers.tasks import project_task_router
 from app.services.reminder import check_upcoming_deadlines
 from app.utils.logger import logger
@@ -65,6 +65,7 @@ app.include_router(auth.router)
 app.include_router(projects.router)
 app.include_router(tasks.router)
 app.include_router(project_task_router)
+app.include_router(my_tasks.router)
 app.include_router(stats.router)
 app.include_router(chat.router)
 

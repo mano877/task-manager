@@ -1,12 +1,7 @@
-import psycopg2
 from psycopg2 import extras
 from psycopg2.pool import ThreadedConnectionPool
 
 from app.config import settings
-
-from psycopg2.extras import RealDictCursor
-
-from contextlib import contextmanager
 
 _pool: ThreadedConnectionPool | None = None
 
@@ -44,7 +39,9 @@ def execute_query(query: str, params: tuple | None = None, fetch: bool = True) -
         with conn.cursor(cursor_factory=extras.RealDictCursor) as cur:
             cur.execute(query, params or ())
             if fetch:
-                return cur.fetchall()
+                results = cur.fetchall()
+                conn.commit()
+                return results
             conn.commit()
             return None
     except Exception:
@@ -75,12 +72,6 @@ def execute_insert(query: str, params: tuple | None = None) -> int | None:
     finally:
         return_connection(conn)
 
-def execute_query_one(query: str, params: tuple = ()) -> Optional[dict]:
-    with get_connection() as conn:
-        with conn.cursor(cursor_factory=RealDictCursor) as cur:
-            cur.execute(query, params)
-            conn.commit()  # ← add this!
-            return cur.fetchone()
 
 def execute_update(query: str, params: tuple | None = None) -> int:
     """Execute an UPDATE/DELETE and return affected row count."""
@@ -95,32 +86,3 @@ def execute_update(query: str, params: tuple | None = None) -> int:
         raise
     finally:
         return_connection(conn)
-
-def execute_query_one(query: str, params: tuple = ()) -> Optional[dict]:
-    with get_connection() as conn:
-        with conn.cursor(cursor_factory=RealDictCursor) as cur:
-            cur.execute(query, params)
-            conn.commit()  # ← add this!
-            return cur.fetchone()
-
-
-
-def execute_query_one(query: str, params: tuple = ()) -> Optional[dict]:
-    with get_connection() as conn:
-        with conn.cursor(cursor_factory=RealDictCursor) as cur:
-            cur.execute(query, params)
-            conn.commit()  # ← add this!
-            return cur.fetchone()
-
-@contextmanager
-def get_db():
-    """Context manager — yields a psycopg2 connection."""
-    conn = get_connection()
-    try:
-        yield conn
-        conn.commit()
-    except Exception:
-        conn.rollback()
-        raise
-    finally:
-        conn.close()

@@ -1,38 +1,33 @@
 from fastapi import HTTPException, status
 
-from app.database.connection import execute_insert, execute_query_one
-from app.middleware.auth import (
-    create_access_token,
-    hash_password,
-    verify_password,
-)
+from app.database.connection import execute_query_one
+from app.middleware.auth import create_access_token, hash_password, verify_password
 from app.schemas.auth import UserLogin, UserRegister
 from app.utils.logger import logger
 
 
 def register_user(data: UserRegister) -> dict:
-    """Register a new user."""
-    # Check if username exists
-    existing = execute_query_one(
-        "SELECT id FROM users WHERE username = %s OR email = %s",
-        (data.username, data.email),
-    )
-    if existing:
+    """Register a new user. Returns the created user's public profile (no token)."""
+    if execute_query_one("SELECT id FROM users WHERE username = %s", (data.username,)):
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail="Username or email already registered",
+            detail="Username already taken",
+        )
+    if execute_query_one("SELECT id FROM users WHERE email = %s", (data.email,)):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Email already registered",
         )
 
-    hashed_pw = hash_password(data.password)
-    user_id = execute_insert(
-        "INSERT INTO users (username, email, hashed_password) VALUES (%s, %s, %s) RETURNING id",
-        (data.username, data.email, hashed_pw),
+    user = execute_query_one(
+        """INSERT INTO users (username, email, hashed_password)
+           VALUES (%s, %s, %s)
+           RETURNING id, username, email, created_at""",
+        (data.username, data.email, hash_password(data.password)),
     )
 
-    logger.info(f"User registered: {data.username} (id={user_id})")
-
-    token = create_access_token({"user_id": user_id, "username": data.username})
-    return {"access_token": token, "token_type": "bearer"}
+    logger.info(f"User registered: {data.username} (id={user['id']})")
+    return user
 
 
 def login_user(data: UserLogin) -> dict:
@@ -48,7 +43,5 @@ def login_user(data: UserLogin) -> dict:
         )
 
     logger.info(f"User logged in: {data.username}")
-    token = create_access_token(
-        {"user_id": user["id"], "username": user["username"]}
-    )
+    token = create_access_token({"user_id": user["id"], "username": user["username"]})
     return {"access_token": token, "token_type": "bearer"}

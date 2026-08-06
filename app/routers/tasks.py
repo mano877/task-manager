@@ -5,10 +5,14 @@ from fastapi import APIRouter, Depends, Query, status
 from app.middleware.auth import get_current_user_id
 from app.schemas.task import TaskCreate, TaskDeadline, TaskResponse, TaskUpdate
 from app.services.task import (
+    archive_task,
     create_task,
     delete_task,
+    get_archived_tasks,
     get_task_by_id,
     get_user_tasks,
+    permanently_delete_task,
+    restore_task,
     set_task_deadline,
     update_task,
 )
@@ -29,8 +33,8 @@ project_task_router = APIRouter(
 
 @router.post("", response_model=TaskResponse, status_code=status.HTTP_201_CREATED)
 async def create(data: TaskCreate, user_id: int = Depends(get_current_user_id)):
-    """Create a standalone task — no project required."""
-    return create_task(data, user_id, project_id=None)
+    """Create a task. project_id is optional and comes from the request body."""
+    return create_task(data, user_id)
 
 
 @router.get("", response_model=list[TaskResponse])
@@ -42,13 +46,22 @@ async def list_tasks(
     return get_user_tasks(user_id, project_id)
 
 
+@router.get("/archived", response_model=list[TaskResponse])
+async def list_archived(
+    project_id: Optional[int] = Query(None, description="Filter by project ID"),
+    user_id: int = Depends(get_current_user_id),
+):
+    """Get all archived tasks for the current user, optionally filtered by project."""
+    return get_archived_tasks(user_id, project_id)
+
+
 @router.get("/{task_id}", response_model=TaskResponse)
 async def get_task(task_id: int, user_id: int = Depends(get_current_user_id)):
     """Get a single task by ID."""
     return get_task_by_id(task_id, user_id)
 
 
-@router.put("/{task_id}", response_model=TaskResponse)
+@router.patch("/{task_id}", response_model=TaskResponse)
 async def update(
     task_id: int,
     data: TaskUpdate,
@@ -60,8 +73,26 @@ async def update(
 
 @router.delete("/{task_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete(task_id: int, user_id: int = Depends(get_current_user_id)):
-    """Delete a task."""
+    """Soft-delete a task. Tasks are never immediately removed — use /permanent to erase for good."""
     delete_task(task_id, user_id)
+
+
+@router.patch("/{task_id}/archive", response_model=TaskResponse)
+async def archive(task_id: int, user_id: int = Depends(get_current_user_id)):
+    """Archive a task."""
+    return archive_task(task_id, user_id)
+
+
+@router.patch("/{task_id}/restore", response_model=TaskResponse)
+async def restore(task_id: int, user_id: int = Depends(get_current_user_id)):
+    """Restore an archived or soft-deleted task back to active."""
+    return restore_task(task_id, user_id)
+
+
+@router.delete("/{task_id}/permanent", status_code=status.HTTP_204_NO_CONTENT)
+async def permanent_delete(task_id: int, user_id: int = Depends(get_current_user_id)):
+    """Permanently delete a task. This cannot be undone."""
+    permanently_delete_task(task_id, user_id)
 
 
 @router.put("/{task_id}/deadline", response_model=TaskResponse)
@@ -75,18 +106,9 @@ async def set_deadline(
 
 
 # ─────────────────────────────────────────────
-#  Nested Project Task Endpoints
+#  Nested Project Task Endpoints (read-only convenience route — full task
+#  CRUD lives on the standalone /tasks routes above to avoid duplicate APIs)
 # ─────────────────────────────────────────────
-
-@project_task_router.post("", response_model=TaskResponse, status_code=status.HTTP_201_CREATED)
-async def create_project_task(
-    project_id: int,
-    data: TaskCreate,
-    user_id: int = Depends(get_current_user_id),
-):
-    """Create a task inside a project — project_id auto-filled from URL."""
-    return create_task(data, user_id, project_id=project_id)
-
 
 @project_task_router.get("", response_model=list[TaskResponse])
 async def list_project_tasks(
@@ -95,35 +117,3 @@ async def list_project_tasks(
 ):
     """Get all tasks for a specific project."""
     return get_user_tasks(user_id, project_id)
-
-
-@project_task_router.put("/{task_id}", response_model=TaskResponse)
-async def update_project_task(
-    project_id: int,
-    task_id: int,
-    data: TaskUpdate,
-    user_id: int = Depends(get_current_user_id),
-):
-    """Update a task inside a project."""
-    return update_task(task_id, data, user_id)
-
-
-@project_task_router.delete("/{task_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def delete_project_task(
-    project_id: int,
-    task_id: int,
-    user_id: int = Depends(get_current_user_id),
-):
-    """Delete a task from a project."""
-    delete_task(task_id, user_id)
-
-
-@project_task_router.put("/{task_id}/deadline", response_model=TaskResponse)
-async def set_project_task_deadline(
-    project_id: int,
-    task_id: int,
-    data: TaskDeadline,
-    user_id: int = Depends(get_current_user_id),
-):
-    """Set deadline for a task inside a project."""
-    return set_task_deadline(task_id, data, user_id)

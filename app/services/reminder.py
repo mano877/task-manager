@@ -19,6 +19,7 @@ def check_upcoming_deadlines() -> None:
         LEFT JOIN projects p ON t.project_id = p.id
         WHERE t.deadline IS NOT NULL
           AND t.completed = FALSE
+          AND t.archived = FALSE AND t.deleted_at IS NULL
           AND t.deadline BETWEEN %s AND %s
         ORDER BY t.deadline ASC
         """,

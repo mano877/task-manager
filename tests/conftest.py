@@ -1,13 +1,12 @@
-import os
-#IMPORTANT: set test database URL before importing the app
-
-os.environ["DATABASE_URL"] = "postgresql://postgres:YOURPASSWORD@localhost:5432/task_manager_test"
-
-import pytest 
-from fastapi.testclient import TestClient 
+import pytest
+from fastapi.testclient import TestClient
 from app.main import app
 from app.database.connection import get_pool
 from app.config import settings
+
+# DATABASE_URL comes from the environment (CI sets it directly; locally it's
+# read from .env by app.config.settings) — it must never be hardcoded here,
+# since that would silently override whatever the environment provides.
 
 # ── SAFETY CHECK ──────────────────────────────────────────────────────
 # Refuse to run ANY test if the database URL doesn't contain "test"

@@ -31,7 +31,7 @@ async def get_project(project_id: int, user_id: int = Depends(get_current_user_i
     return get_project_by_id(project_id, user_id)
 
 
-@router.put("/{project_id}", response_model=ProjectResponse)
+@router.patch("/{project_id}", response_model=ProjectResponse)
 async def update(
     project_id: int,
     data: ProjectUpdate,
